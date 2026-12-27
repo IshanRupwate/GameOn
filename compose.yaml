@@ -1,0 +1,52 @@
+services:
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: gameon
+      POSTGRES_USER: gameon
+      POSTGRES_PASSWORD: gameon
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD, pg_isready, -U, gameon, -d, gameon]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  api:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://gameon:gameon@db:5432/gameon
+      HOST: 0.0.0.0
+    command: [sh, -c, "npm run db:migrate && npm run db:seed && exec npm run dev:api"]
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - --input-type=module
+        - -e
+        - "if (!(await fetch('http://127.0.0.1:3000/api/ready')).ok) process.exitCode = 1"
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: .
+    environment:
+      API_PROXY_TARGET: http://api:3000
+    command: [npm, run, dev, --workspace, "@gameon/web", --, --host, "0.0.0.0"]
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
